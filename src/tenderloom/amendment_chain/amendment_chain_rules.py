@@ -59,6 +59,28 @@ def winners(editions, product, at):
     return heads
 
 
+def superseded_labels(editions, product, at):
+    """Labels whose business is already taken over by an effective replacement.
+
+    A replacement is effective once issued, applies to the requested lot (or to
+    every lot when it declares none), and is itself visible at the request
+    clock. Whether the replacement text has cleared the publication window or
+    entered the catalog is deliberately irrelevant here: the old addendum is
+    suspended the moment the replacement takes effect, so it must never leak
+    back into query results while the new document is still pending.
+    """
+    retired = set()
+    for document in editions:
+        if document.issued > at:
+            continue
+        if document.properties and product not in document.properties:
+            continue
+        if not document.replaces:
+            continue
+        retired.update(document.replaces)
+    return frozenset(retired)
+
+
 def proof_of_release(raw, period):
     notices = sequence(raw,'publication seals',35)
     releases = []
@@ -102,24 +124,40 @@ def replaced_line(attributes, request):
     return None
 
 
+def topic_scope(attributes, request):
+    declared = attributes.get('question_contract')
+    if declared and request.facets.get('topic') not in (None, declared):
+        return 'QUESTION_SCOPE_MISMATCH'
+    return ''
+
+
 def check(row, request, registry, cohort):
     fields = row['attributes']
     amendment = fields.get('amendment')
-    if not amendment:
-        return ItemAssessment(details={'disclosure':'published_base_terms'})
     category = request.facets.get('lot')
-    active = winners(registry,category,request.at)
+    if not amendment:
+        # Base documents carry no addendum marker, but territory, prequalification
+        # and topic restrictions must apply the same isolation review instead of
+        # slipping past the scope and seal gates.
+        issue = scope_for_portal(request, fields) or topic_scope(fields, request)
+        if issue:
+            return ItemAssessment.refuse(issue)
+        return ItemAssessment(details={'disclosure': 'published_base_terms'})
+    retired = superseded_labels(registry, category, request.at)
+    if amendment in retired:
+        return ItemAssessment.refuse('ADDENDUM_SUPERSEDED')
+    active = winners(registry, category, request.at)
     item = active.get(amendment)
-    if item is None or item.revision!=row['revision']:
+    if item is None or item.revision != row['revision']:
         return ItemAssessment.refuse('ADDENDUM_NOT_APPLICABLE')
-    issue = scope_for_portal(request,fields)
+    issue = scope_for_portal(request, fields)
     if issue:
         return ItemAssessment.refuse(issue)
-    seal = proof_of_release(fields.get('release_seals',[]),request.at)
-    if 'release_seals' in fields and (seal is None or seal[1]!=row['revision'] or seal[2]):
+    seal = proof_of_release(fields.get('release_seals', []), request.at)
+    if 'release_seals' in fields and (seal is None or seal[1] != row['revision'] or seal[2]):
         return ItemAssessment.refuse('RELEASE_SEAL_INACTIVE')
-    scope = fields.get('question_contract')
-    if scope and request.facets.get('topic') not in (None,scope):
-        return ItemAssessment.refuse('QUESTION_SCOPE_MISMATCH')
-    return ItemAssessment(1+min(.2,.02*item.priority),{'disclosure':'live_addendum','amendment':item.label,
-                                                     'precedence':item.priority,'public_notice':seal[3] if seal else item.label,'clause_section':replaced_line(fields,request)})
+    issue = topic_scope(fields, request)
+    if issue:
+        return ItemAssessment.refuse(issue)
+    return ItemAssessment(1+min(.2, .02*item.priority), {'disclosure': 'live_addendum', 'amendment': item.label,
+                                                         'precedence': item.priority, 'public_notice': seal[3] if seal else item.label, 'clause_section': replaced_line(fields, request)})

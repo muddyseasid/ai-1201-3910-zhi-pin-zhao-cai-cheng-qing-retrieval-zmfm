@@ -1,8 +1,8 @@
 from dataclasses import replace
 
+from tenderloom.model import Candidate, Conflict, Missing, Request, record
 from tenderloom.notice_freshness.contracts import Cohort
 from tenderloom.addendum_citations.service import choose_with_metrics
-from tenderloom.model import Candidate, Request, record
 from tests.fixture import Base, QUERY, SAMPLE
 
 
@@ -56,9 +56,28 @@ class TestSelection(Base):
         self.assertEqual(result['answer'],'')
 
     def test_live_handoff_invalidates_prior_quote(self):
-        from tenderloom.model import Missing
         citation = self.select([self.hit])['citations'][0]
         self.assertEqual(self.desk.citation(QUERY | citation)['quote'], citation['quote'])
         self.hold(1)
         with self.assertRaisesRegex(Missing, 'NO_CURRENT_CITATION'):
             self.desk.citation(QUERY | citation)
+
+    def test_citation_requires_exact_same_revision(self):
+        citation = self.select([self.hit])['citations'][0]
+        stale = QUERY | citation | {'revision': citation['revision'] + 1}
+        with self.assertRaisesRegex(Missing, 'NO_CURRENT_CITATION'):
+            self.desk.citation(stale)
+
+    def test_citation_rejects_other_generation(self):
+        citation = self.select([self.hit])['citations'][0]
+        with self.assertRaisesRegex(Conflict, 'CITATION_GENERATION_EXPIRED'):
+            self.desk.citation(QUERY | citation | {'version': self.snapshot.version + 1})
+
+    def test_citation_runs_full_scope_chain_for_superseded_addendum(self):
+        # A quote against the superseded addendum must fail the same edition
+        # review even when the document itself stays in the catalog.
+        from dataclasses import replace as swap
+        query = swap(self.request, facets=self.request.facets | {'lot': 'loom-a', 'topic': 'colour'})
+        citation = self.select([self.hit], request=query)['citations'][0]
+        with self.assertRaisesRegex(Missing, 'NO_CURRENT_CITATION'):
+            self.desk.citation({**QUERY, **citation, 'facets': query.facets})

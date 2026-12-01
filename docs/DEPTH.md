@@ -27,5 +27,8 @@
 | TRAP-45 | 中文引文段落保留原文字符边界 | `src/tenderloom/tender_passages/service.py` | `tests/test_tender_passages.py::TestRetrieval::test_excerpt_has_original_offsets` |
 | TRAP-53 | 加入其他候选不改变已存在候选的信号 | `src/tenderloom/notice_freshness/service.py` | `tests/test_notice_freshness.py::TestSignal::test_candidate_invariance_in_mixed_batch` |
 | TRAP-54 | 修改字典后下游不复用上一份索引 | `src/tenderloom/tender_passages/service.py` | `tests/test_tender_passages.py::TestRetrieval::test_upstream_dictionary_replacement` |
+| TRAP-61 | 新补遗已生效但未过公开窗/未入库时，被取代旧补遗回退漏出 | `src/tenderloom/amendment_chain/amendment_chain_rules.py` | `tests/test_amendment_chain.py::TestSupersession::test_effective_replacement_retires_old_addendum_for_its_lot` |
+| TRAP-62 | 无补遗标记的基础条绕过国别、资格与主题隔离 | `src/tenderloom/amendment_chain/amendment_chain_rules.py` | `tests/test_amendment_chain.py::TestBaseDocumentIsolation::test_territory_restriction_is_enforced_on_base_document` |
+| TRAP-63 | 引文回切未做同版复核，跨修订或已停办条文仍可取原文 | `src/tenderloom/flow.py` | `tests/test_addendum_citations.py::TestSelection::test_citation_requires_exact_same_revision` |
 
 发布安装同一个版本的索引、信号、限制与排序策略。服务以一次读取获得内容和实时限制，每张回执记录使用的版本与激活代际。

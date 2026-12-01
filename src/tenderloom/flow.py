@@ -80,11 +80,17 @@ class Desk:
         if latest.version != expected:
             raise Conflict('CITATION_GENERATION_EXPIRED')
         key = identifier(query.get('document'), 'document')
-        row = eligible_revision(latest, request, key, integer(query.get('revision'), 'revision', 1))
+        wanted_revision = integer(query.get('revision'), 'revision', 1)
+        row = eligible_revision(latest, request, key, wanted_revision)
         if row is None:
+            # Either the document is not visible under the current clearance and
+            # scope gates, or no row at the requested revision survives. The same
+            # edition review must pass on both axes before any text is returned.
             raise Missing('NO_CURRENT_CITATION')
-        checked, _ = assess(latest,request,[Candidate(key,row,1)],None)
-        if not checked:
+        if row['revision'] != wanted_revision:
+            raise Missing('NO_CURRENT_CITATION')
+        checked, _ = assess(latest, request, [Candidate(key, row, 1)], None)
+        if not checked or checked[0].key != key or checked[0].row['revision'] != wanted_revision:
             raise Missing('NO_CURRENT_CITATION')
         begin = integer(query.get('start'), 'start', 0, len(row['body']))
         end = integer(query.get('end'), 'end', begin+1, len(row['body']))
